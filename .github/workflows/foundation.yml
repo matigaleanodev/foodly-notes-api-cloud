@@ -60,7 +60,7 @@ jobs:
           test "$APPROVED_SHA" = "$REVIEWED_SHA"
           [[ "$API_ID" =~ ^(unassigned|[a-z0-9]{1,20})$ ]]
           if [[ "$REGIONAL_BOOTSTRAP" == false ]]; then test "$API_ID" != unassigned; fi
-      - uses: actions/setup-node@v7.1.0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version-file: .nvmrc
           cache: npm
