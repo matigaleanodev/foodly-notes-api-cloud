@@ -24,9 +24,21 @@ Si existe un workspace con AGENTS.md en los directorios padre, leerlo explícita
 - npm run synth:local sintetiza con parámetros ficticios, sin lookups AWS.
 - No confundir síntesis, pruebas con dobles y smoke de paquetes con validación productiva.
 
+## Ramas y checks
+
+- `dev` es la rama de trabajo: `feat/*` y `fix/*` salen de `dev`; `release/X.Y.Z` va a `main`.
+- `dev` y `main` se actualizan por PR con merge commit y los checks `verify` y `branch-policy`. Sin push directo, force-push ni borrado.
+- Los PR no despliegan ni publican.
+
 ## Restricciones
 
 - Conservar contratos NestJS y compatibilidad con foodly-notes-front.
 - Preservar límites, cancelación, fallback y saneamiento del cliente HTTP Axios.
 - No activar proveedores, efectos reales o despliegues como parte de checks locales.
 - Seguir los flujos OIDC y artifacts definidos en DEVELOPMENT.md para entregas autorizadas.
+
+## Releases
+
+- En `release/X.Y.Z`: actualizar la versión de la raíz y de los tres workspaces, sus dependencias internas, el lockfile y `packages/contracts/src/openapi.ts`; notas en la sección `## X.Y.Z` de `CHANGELOG.md` y `node scripts/release.mjs check release/X.Y.Z`.
+- `build-and-deploy.yml` publica el tag anotado y la GitHub Release mediante `release.yml`, solo después de desplegar y verificar; el reintento es ese mismo workflow desde `main`. No mueve tags ni duplica; `0.0.0` no se publica.
+- `sync-dev.yml` abre `fix/sync-main-<sha>` hacia `dev` con auto-merge. Requiere el secret `DEV_SYNC_PAT`; sin él falla e indica cómo abrir el PR a mano.
