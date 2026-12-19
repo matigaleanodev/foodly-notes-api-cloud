@@ -384,7 +384,7 @@ describe('Adaptador Axios real aislado en HTTPS loopback', () => {
     const response = await handler(event('/api/recipes/search', 'q=arroz&lang=es'), context);
     expect(response.statusCode).toBe(200);
     expect(JSON.parse(response.body!)).toEqual([{ sourceId: 1, title: 'Base', image: null }]);
-    expect(db.reserve).toHaveBeenCalledTimes(2);
+    expect(db.reserve).toHaveBeenCalledTimes(3);
     expect(paths).toEqual(['/translate', '/recipes/complexSearch']);
   });
   it('el margen Lambda cancela red real, libera concurrencia y no devuelve el presupuesto reservado', async () => {
@@ -410,7 +410,7 @@ describe('Adaptador Axios real aislado en HTTPS loopback', () => {
     slow = false;
     content = { id: 2, title: 'Recipe', extendedIngredients: [], analyzedInstructions: [] };
     expect(await api.detail(2, request().signal)).toMatchObject({ id: 2 });
-    expect(db.reserve).toHaveBeenCalledTimes(2);
+    expect(db.reserve).toHaveBeenCalledTimes(4);
   });
   it('30.000 ms cancelan Axios incluso con streaming; el deadline global real corta a 27 s antes', async () => {
     vi.spyOn(console, 'info').mockImplementation(() => undefined);
@@ -442,6 +442,6 @@ describe('Adaptador Axios real aislado en HTTPS loopback', () => {
       'axios_timeout',
       'deadline',
     ]);
-    expect(db.reserve).toHaveBeenCalledTimes(1);
+    expect(db.reserve).toHaveBeenCalledTimes(2);
   }, 40000);
 });

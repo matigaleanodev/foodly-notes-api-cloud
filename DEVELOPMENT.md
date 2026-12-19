@@ -28,7 +28,7 @@ Each ZIP contains one ESM bundle. Health exports `health.handler`; recipes expor
 
 ## Runtime configuration
 
-`NODE_ENV` and `CORS_ORIGIN` configure HTTP behavior; production requires explicit origins. `RATE_LIMIT_PER_ROUTE` and `RATE_LIMIT_GLOBAL` configure quotas. Provider settings and UTC budgets are defined in the [provider client](packages/runtime/src/recipes/providers/client.ts).
+`NODE_ENV` and `CORS_ORIGIN` configure HTTP behavior; production requires explicit origins. `RATE_LIMIT_PER_ROUTE` and `RATE_LIMIT_GLOBAL` configure quotas. Provider settings and UTC budgets are defined in the [provider client](packages/runtime/src/recipes/providers/client.ts). `PROVIDER_CLIENT_DAILY_LIMIT` (default 30, at least the 20 recipes of one ingredients batch) caps the Spoonacular units one client can consume per UTC day; it is reserved before the global `SPOONACULAR_DAILY_REQUEST_LIMIT`, so a client over its cap gets 429 with `Retry-After` until the next UTC day and does not spend the global budget. Every attempt counts, including provider 404s. The client key is the verified source IP (`CF-Connecting-IP` only after the Cloudflare range, host and `X-Foodly-Origin` checks; otherwise the API Gateway source IP), IPv6 grouped by /64; headers such as `X-Forwarded-For` have no effect. Without a client in context a common bucket applies, never unlimited. Counters are hashed in `securitycounters`; a NAT shared by many users shares one cap.
 
 Lambda loads three standard SSM `SecureString` JSON parameters through two environment references:
 

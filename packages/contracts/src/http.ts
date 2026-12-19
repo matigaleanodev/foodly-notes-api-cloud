@@ -137,7 +137,11 @@ export const commonErrorResponses = {
 export const recipeErrorResponses = {
   ...commonErrorResponses,
   400: response(httpErrorSchemas[400], 'Entrada inválida; conserva mensajes y orden del runtime.'),
-  429: response(httpErrorSchemas[429], 'Cuota de ruta o global agotada.', retryHeaders),
+  429: response(
+    httpErrorSchemas[429],
+    'Cuota de ruta, global o diaria de proveedores por cliente agotada.',
+    retryHeaders,
+  ),
   503: response(
     httpErrorSchemas[503],
     'Cuota/presupuesto no verificable, presupuesto agotado o deadline/capacidad.',

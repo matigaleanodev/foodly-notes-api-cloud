@@ -54,6 +54,7 @@ const providerEnv = {
   AZURE_TRANSLATOR_KEY: 'fixture',
   AZURE_TRANSLATOR_REGION: 'fixture',
   RATE_LIMIT_GLOBAL: '1000',
+  PROVIDER_CLIENT_DAILY_LIMIT: '1000',
 };
 
 function post(ids: (number | string)[], lang = 'en') {
@@ -465,7 +466,12 @@ describe('Etapa 3: contratos con proveedores simulados y Mongo efímero', () => 
         access[1]!('azure', 4, signal, external),
       ]);
       expect(azure.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
-      const counters = await (await db.connect()).collection('securitycounters').find({}).toArray();
+      const counters = await (
+        await db.connect()
+      )
+        .collection('securitycounters')
+        .find({ _id: { $regex: '^budget:(spoonacular|azure):' } as never })
+        .toArray();
       expect(counters.map((c) => c.count).sort()).toEqual([3, 4]);
       expect(counters.every((c) => c.expiresAt instanceof Date)).toBe(true);
       await expect(
@@ -473,6 +479,67 @@ describe('Etapa 3: contratos con proveedores simulados y Mongo efímero', () => 
       ).rejects.toMatchObject({ statusCode: 503 });
     } finally {
       await other.close();
+    }
+  });
+  it('cuota diaria por cliente: un cliente agota la suya sin tocar el global ni a otros, y los 404 consumen', async () => {
+    const limitedEnv = {
+      ...providerEnv,
+      RATE_LIMIT_PER_ROUTE: '1000',
+      PROVIDER_CLIENT_DAILY_LIMIT: '2',
+      SPOONACULAR_DAILY_REQUEST_LIMIT: '5',
+    };
+    const limited = createRecipesHandler(db, limitedEnv, providers(db, limitedEnv, transport));
+    const counter = async (pattern: string) =>
+      (
+        await (
+          await db.connect()
+        )
+          .collection('securitycounters')
+          .findOne({ _id: { $regex: pattern } as never })
+      )?.count;
+    const from = (path: string, ip: string, forwarded?: string) => {
+      const request = event(path, '', ip);
+      if (forwarded) request.headers['x-forwarded-for'] = forwarded;
+      return request;
+    };
+    // El 404 de detalle consume una unidad del cliente y del global; X-Forwarded-For no cambia la clave.
+    transport.mockRejectedValueOnce(new JsonHttpError('HTTP_STATUS', 404));
+    expect((await limited(from('/api/recipes/1', '198.51.100.1'), context)).statusCode).toBe(404);
+    expect(
+      (await limited(from('/api/recipes/2', '198.51.100.1', '203.0.113.9'), context)).statusCode,
+    ).toBe(200);
+    const calls = transport.mock.calls.length;
+    const blocked = await limited(from('/api/recipes/3', '198.51.100.1', '203.0.113.10'), context);
+    expect(blocked).toMatchObject({
+      statusCode: 429,
+      headers: { 'retry-after': expect.any(String) },
+    });
+    expect(transport).toHaveBeenCalledTimes(calls);
+    expect(await counter('^budget:spoonacular:')).toBe(2);
+    // Otro cliente sigue consumiendo; IPv6 comparte cuota dentro de su /64.
+    expect((await limited(from('/api/recipes/4', '198.51.100.2'), context)).statusCode).toBe(200);
+    expect((await limited(from('/api/recipes/5', '2001:db8::1'), context)).statusCode).toBe(200);
+    expect((await limited(from('/api/recipes/6', '2001:db8::2'), context)).statusCode).toBe(200);
+    expect((await limited(from('/api/recipes/7', '2001:db8::3'), context)).statusCode).toBe(429);
+    // El global sigue limitando a otros clientes cuando se agota.
+    expect(await counter('^budget:spoonacular:')).toBe(5);
+    expect((await limited(from('/api/recipes/8', '198.51.100.3'), context)).statusCode).toBe(503);
+  });
+  it('cuota por cliente sin contexto usa un cubo común acotado y se reinicia por día UTC', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      vi.setSystemTime(new Date('2030-01-01T23:59:00Z'));
+      const settings = { PROVIDER_CLIENT_DAILY_LIMIT: '1' };
+      const access = providerAccess(db, settings);
+      const signal = AbortSignal.timeout(3000);
+      await access('spoonacular', 1, signal, async () => 'ok');
+      await expect(access('spoonacular', 1, signal, async () => 'ok')).rejects.toMatchObject({
+        statusCode: 429,
+      });
+      vi.setSystemTime(new Date('2030-01-02T00:00:01Z'));
+      await expect(access('spoonacular', 1, signal, async () => 'ok')).resolves.toBe('ok');
+    } finally {
+      vi.useRealTimers();
     }
   });
   it('cuotas de búsqueda/similares/ingredientes conservan claves Nest y límites 20/20/10', async () => {
