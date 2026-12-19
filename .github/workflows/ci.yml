@@ -1,7 +1,7 @@
 name: Validate
 
 # Checks de los PR hacia dev y main, sin credenciales. En main la invoca build-and-deploy.yml.
-# `verify` y `branch-policy` son los checks obligatorios de los rulesets.
+# `verify` es el check obligatorio de los rulesets: agrega el resultado de todos los jobs.
 on:
   pull_request:
     branches: [dev, main]
@@ -10,8 +10,7 @@ on:
   workflow_call:
   workflow_dispatch:
 
-permissions:
-  contents: read
+permissions: {}
 
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
@@ -23,6 +22,8 @@ jobs:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -52,6 +53,8 @@ jobs:
   checks:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
