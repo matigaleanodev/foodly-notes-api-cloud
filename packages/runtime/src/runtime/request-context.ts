@@ -7,3 +7,6 @@ export class RequestCancellation extends Error {
     super('Request cancelled.');
   }
 }
+
+/** Cliente verificado (tracker de IP) de la solicitud en curso; lo fija el handler tras validar el ingreso. */
+export const requestClient = new AsyncLocalStorage<string>();

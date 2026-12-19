@@ -1,16 +1,17 @@
 name: build and deploy
 
+# Al integrar en main: valida el commit, empaqueta la aplicación, prepara el changeset con ese
+# assembly, lo ejecuta, verifica el servicio y publica la release. Fundación y secretos siguen
+# siendo manuales. DELIVERY_ENABLED funciona como interruptor.
 on:
+  push:
+    branches: [main]
   workflow_dispatch:
     inputs:
-      reviewed_sha:
-        description: SHA completo de dev revisado para empaquetar
-        required: true
-        type: string
       deploy:
-        description: Ejecutar el despliegue test previamente autorizado
+        description: Desplegar además de empaquetar
         type: boolean
-        default: false
+        default: true
       recover_empty_stack:
         description: Recuperación explícita de ROLLBACK_COMPLETE sin recursos conservados
         type: boolean
@@ -38,8 +39,25 @@ env:
   REAL_PROVIDERS_ENABLED: ${{ vars.REAL_PROVIDERS_ENABLED }}
 
 jobs:
+  validate:
+    if: github.repository == 'matigaleanodev/foodly-notes-api-cloud' && github.ref == 'refs/heads/main'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/ci.yml
+
+  disabled:
+    needs: validate
+    if: ${{ !cancelled() && needs.validate.result == 'success' && vars.DELIVERY_ENABLED != 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    permissions: {}
+    steps:
+      - name: Informar que el despliegue está desactivado
+        run: echo "Sin despliegue ni release porque DELIVERY_ENABLED no vale true." >> "$GITHUB_STEP_SUMMARY"
+
   package:
-    if: github.ref == 'refs/heads/dev'
+    needs: validate
+    if: ${{ !cancelled() && needs.validate.result == 'success' }}
     runs-on: ubuntu-24.04
     environment: test
     timeout-minutes: 10
@@ -53,14 +71,8 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Verify reviewed revision
-        env:
-          REVIEWED_SHA: ${{ inputs.reviewed_sha }}
-        run: |
-          [[ "$REVIEWED_SHA" =~ ^[0-9a-f]{40}$ ]]
-          test "$(git rev-parse HEAD)" = "$REVIEWED_SHA"
       - name: Setup Node
-        uses: actions/setup-node@v7.1.0
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version-file: .nvmrc
           cache: npm
@@ -84,13 +96,16 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: test-delivery-${{ github.sha }}
+          overwrite: true
           include-hidden-files: true
           retention-days: 30
           path: delivery/
 
   prepare:
     needs: package
-    if: inputs.deploy && github.ref == 'refs/heads/dev'
+    if: >-
+      !cancelled() && needs.package.result == 'success' && vars.DELIVERY_ENABLED == 'true' &&
+      (github.event_name == 'push' || inputs.deploy)
     runs-on: ubuntu-24.04
     environment: test
     timeout-minutes: 15
@@ -99,18 +114,19 @@ jobs:
       actions: read
       id-token: write
     outputs:
+      changed: ${{ steps.plan.outputs.changed }}
       stack: ${{ steps.plan.outputs.stack }}
       changeset: ${{ steps.plan.outputs.changeset }}
       digest: ${{ steps.plan.outputs.digest }}
     steps:
-      - name: Require authorization for this revision
+      - name: Require the standing environment reviews
         env:
-          REVIEWED_SHA: ${{ inputs.reviewed_sha }}
-          APPROVED_SHA: ${{ vars.TEST_DEPLOYMENT_APPROVED_SHA }}
           NETWORK_REVIEWED: ${{ vars.TEST_NETWORK_REVIEWED }}
           RECOVERY_REVIEWED: ${{ vars.TEST_RECOVERY_REVIEWED }}
+          GH_TOKEN: ${{ github.token }}
         run: |
-          test "$APPROVED_SHA" = "$REVIEWED_SHA"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" = "$GITHUB_SHA" ||
+            { echo 'Este commit ya no es la punta de main.'; exit 1; }
           test "$NETWORK_REVIEWED" = true
           test "$RECOVERY_REVIEWED" = true
       - name: Checkout reviewed revision
@@ -118,7 +134,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Setup Node
-        uses: actions/setup-node@v7.1.0
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version-file: .nvmrc
           cache: npm
@@ -148,7 +164,7 @@ jobs:
         id: plan
         env:
           PIPELINE_ROLE_ARN: ${{ vars.TEST_PIPELINE_ROLE_ARN }}
-          RECOVER_EMPTY_STACK: ${{ inputs.recover_empty_stack }}
+          RECOVER_EMPTY_STACK: ${{ inputs.recover_empty_stack || false }}
         run: |
           [[ "$PIPELINE_ROLE_ARN" =~ ^arn:aws:iam::650387442642:role/foodly-notes-test-[a-zA-Z0-9_-]+$ ]]
           identity="$(aws sts get-caller-identity --region us-east-1 --output json)"
@@ -187,14 +203,22 @@ jobs:
           change_set="foodly-notes-api-cloud-test-${GITHUB_SHA}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
           npm exec --workspace=@foodly-notes/infrastructure -- cdk deploy --app ../../delivery/cdk.out FoodlyNotesTest --role-arn "$TEST_CLOUDFORMATION_ROLE_ARN" --method prepare-change-set --change-set-name "$change_set" --require-approval never --no-notices
           aws cloudformation describe-change-set --region us-east-1 --stack-name foodly-notes-api-cloud-test --change-set-name "$change_set" > targets.json
+          # Sin cambios, el CLI deja el changeset en FAILED con ese motivo y termina bien.
+          if jq -e '.Status == "FAILED" and ((.StatusReason // "") | test("didn.t contain changes|No updates are to be performed"))' targets.json > /dev/null; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            echo "La aplicación no cambia: no hay changeset para ejecutar." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
           stack=$(jq -r .StackId targets.json)
           changeset=$(jq -r .ChangeSetId targets.json)
           digest=$(python3 scripts/review_changeset.py delivery/cdk.out "$stack" "$changeset" changeset-review.json)
+          echo "changed=true" >> "$GITHUB_OUTPUT"
           echo "stack=$stack" >> "$GITHUB_OUTPUT"
           echo "changeset=$changeset" >> "$GITHUB_OUTPUT"
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
           echo "Changeset revisado: $changeset; recibo: $digest" >> "$GITHUB_STEP_SUMMARY"
       - name: Retain prepared change set receipt
+        if: steps.plan.outputs.changed == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: candidate-plan-${{ github.run_id }}-${{ github.run_attempt }}
@@ -204,6 +228,8 @@ jobs:
 
   execute:
     needs: [package, prepare]
+    if: >-
+      !cancelled() && needs.prepare.result == 'success' && needs.prepare.outputs.changed == 'true'
     runs-on: ubuntu-24.04
     environment: test
     timeout-minutes: 15
@@ -220,7 +246,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v7.1.0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version-file: .nvmrc
       - name: Restore the same reviewed assembly
@@ -234,6 +260,12 @@ jobs:
           test "$(sha256sum delivery/checksums.json | cut -d ' ' -f1)" = "$EXPECTED_CHECKSUM"
           python3 scripts/review_bundle.py verify delivery "$GITHUB_SHA"
           cmp package-lock.json delivery/package-lock.json
+      - name: Exigir que el commit siga siendo la punta de main
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" = "$GITHUB_SHA" ||
+            { echo 'Este commit ya no es la punta de main.'; exit 1; }
       - name: Assume execution role
         uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
         with:
@@ -265,3 +297,27 @@ jobs:
             result.json
           if-no-files-found: error
           retention-days: 30
+
+  smoke:
+    needs: [prepare, execute]
+    if: >-
+      !cancelled() && needs.prepare.result == 'success' &&
+      (needs.execute.result == 'success' || needs.prepare.outputs.changed == 'false')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Verificar health en el dominio público
+        run: |
+          set -euo pipefail
+          body=$(curl --fail --silent --show-error --max-time 30 --retry 5 --retry-delay 10 \
+            --retry-all-errors https://api.foodlynotes.app/api/health)
+          jq -e 'length == 2 and all(.[]; .status == "ok")' <<< "$body"
+
+  release:
+    needs: smoke
+    if: ${{ !cancelled() && needs.smoke.result == 'success' }}
+    permissions:
+      contents: write
+      pull-requests: read
+    uses: ./.github/workflows/release.yml

@@ -1,32 +1,69 @@
-name: CI
+name: Validate
 
+# Checks de los PR hacia dev y main, sin credenciales. En main la invoca build-and-deploy.yml.
+# `verify` es el check obligatorio de los rulesets: agrega el resultado de todos los jobs.
 on:
-  push:
-    branches: [main, dev]
   pull_request:
-    branches: [main, dev]
+    branches: [dev, main]
+    # edited incluye el cambio de rama base, que obliga a evaluar otra vez la política de ramas.
+    types: [opened, synchronize, reopened, edited, ready_for_review]
+  workflow_call:
   workflow_dispatch:
 
-permissions:
-  contents: read
+permissions: {}
 
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: ci-${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  repository:
+  # La política se evalúa con el script de la base del PR, no con el del PR.
+  branch-policy:
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 5
+    permissions:
+      contents: read
     steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Elegir el script de política
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          path=.github/scripts/check-branch-policy.py
+          # Se usa la copia de la base; si todavía no la tiene, la de dev. La del PR solo sirve
+          # para el alta inicial, cuando ninguna rama protegida la contiene.
+          for ref in HEAD origin/dev "$HEAD_SHA"; do
+            if git cat-file -e "$ref:$path" 2>/dev/null; then
+              git show "$ref:$path" > "$RUNNER_TEMP/check-branch-policy.py"
+              echo "Política tomada de $ref" | tee -a "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+          done
+          echo 'No se encontró el script de política.'
+          exit 1
+      - run: python3 "$RUNNER_TEMP/check-branch-policy.py" --self-test
+      - run: python3 "$RUNNER_TEMP/check-branch-policy.py"
+
+  checks:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
           persist-credentials: false
       - name: Validate repository
         shell: bash
         run: |
-          git diff-tree --check --root HEAD
+          git diff --check "$(git hash-object -t tree /dev/null)" HEAD
           python3 - <<'PY'
           import subprocess
           from pathlib import PurePosixPath
@@ -42,12 +79,50 @@ jobs:
           assert {'README.md', 'README.es.md'}.issubset(set(tracked)), 'Falta el par de README'
           print('Estructura pública y exclusiones locales correctas.')
           PY
-      - name: Setup Node
-        uses: actions/setup-node@v7.1.0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version-file: .nvmrc
           cache: npm
+      - name: Revisión de dependencias nuevas
+        if: github.event_name == 'pull_request' && github.base_ref == 'dev'
+        uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
+        with:
+          show-openssf-scorecard: false
+      - name: Versión del release
+        if: github.event_name == 'pull_request' && startsWith(github.head_ref, 'release/')
+        env:
+          HEAD_REF: ${{ github.head_ref }}
+        run: node scripts/release.mjs check "$HEAD_REF"
+      - name: Pruebas de la automatización
+        run: |
+          node --test scripts/release.test.mjs
+          python3 .github/scripts/check-branch-policy.py --self-test
       - name: Install dependencies
         run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Check local runtime
         run: npm run check
+
+  # Check obligatorio: agrega los resultados de todos los jobs aplicables. Corre siempre para que
+  # un job fallido, cancelado u omitido de más nunca deje `verify` en verde.
+  verify:
+    needs: [branch-policy, checks]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    permissions: {}
+    steps:
+      - name: Comprobar los jobs aplicables
+        env:
+          EVENT: ${{ github.event_name }}
+          POLICY: ${{ needs.branch-policy.result }}
+          CHECKS: ${{ needs.checks.result }}
+        run: |
+          set -euo pipefail
+          echo "checks: $CHECKS; branch-policy: $POLICY ($EVENT)"
+          test "$CHECKS" = success
+          # Fuera de un PR (llamada desde build-and-deploy o ejecución manual) no hay política.
+          if [[ "$EVENT" == pull_request ]]; then
+            test "$POLICY" = success
+          else
+            test "$POLICY" = skipped
+          fi

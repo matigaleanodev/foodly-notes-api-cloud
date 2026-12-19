@@ -1,6 +1,6 @@
 {
   "name": "@foodly-notes/runtime",
-  "version": "1.1.1",
+  "version": "1.2.0",
   "private": true,
   "type": "module",
   "exports": {
@@ -14,12 +14,12 @@
   "dependencies": {
     "@aws-sdk/client-ssm": "3.1157.0",
     "@aws-sdk/credential-providers": "3.1157.0",
-    "@foodly-notes/contracts": "1.1.1",
+    "@foodly-notes/contracts": "1.2.0",
     "@middy/core": "7.9.2",
     "ajv": "8.20.0",
     "axios": "1.21.0",
     "ipaddr.js": "2.5.0",
-    "mongoose": "9.11.4",
+    "mongoose": "9.13.6",
     "sanitize-html": "2.18.1"
   },
   "devDependencies": {

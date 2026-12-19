@@ -24,9 +24,21 @@ Si existe un workspace con AGENTS.md en los directorios padre, leerlo explícita
 - npm run synth:local sintetiza con parámetros ficticios, sin lookups AWS.
 - No confundir síntesis, pruebas con dobles y smoke de paquetes con validación productiva.
 
+## Ramas y checks
+
+- `dev` es la rama de trabajo: `feat/*` y `fix/*` salen de `dev`; `release/X.Y.Z` va a `main`.
+- `dev` y `main` se actualizan por PR con merge commit y el check `verify`, que agrega la política de ramas (job `branch-policy`). Sin push directo, force-push ni borrado.
+- Los PR no despliegan ni publican.
+
 ## Restricciones
 
 - Conservar contratos NestJS y compatibilidad con foodly-notes-front.
 - Preservar límites, cancelación, fallback y saneamiento del cliente HTTP Axios.
 - No activar proveedores, efectos reales o despliegues como parte de checks locales.
 - Seguir los flujos OIDC y artifacts definidos en DEVELOPMENT.md para entregas autorizadas.
+
+## Releases
+
+- Antes de cortar `release/X.Y.Z` desde `dev`, integrar en `dev` (PR `feat/*` o `fix/*`): actualizar la versión de la raíz y de los tres workspaces, sus dependencias internas, el lockfile y `packages/contracts/src/openapi.ts`; notas en la sección `## X.Y.Z` de `CHANGELOG.md`; luego `node scripts/release.mjs check release/X.Y.Z` en la rama de release.
+- `build-and-deploy.yml` publica el tag anotado y la GitHub Release mediante `release.yml`, solo después de desplegar y verificar; el reintento es ese mismo workflow desde `main`. No mueve tags ni duplica; `0.0.0` no se publica.
+- No hay sincronización automática de `main` a `dev`: versión, lockfiles y notas se integran en `dev` antes de cortar `release/X.Y.Z`, así `main` solo suma el merge commit de la release. Si GitHub pide actualizar la rama de release, comprobar que `git diff --stat origin/dev origin/release/X.Y.Z` queda vacío. Si `git log --no-merges --oneline origin/dev..origin/main` muestra contenido ausente en `dev`, abrir a mano `fix/sync-main-<sha12>` (12 primeros caracteres del commit de `main`) hacia `dev` e integrarlo con merge commit.

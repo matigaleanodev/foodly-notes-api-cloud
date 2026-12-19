@@ -1,6 +1,6 @@
 {
   "name": "@foodly-notes/infrastructure",
-  "version": "1.1.1",
+  "version": "1.2.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -8,8 +8,8 @@
     "synth": "cd ../.. && cdk synth --no-lookups --quiet"
   },
   "dependencies": {
-    "@foodly-notes/contracts": "1.1.1",
-    "aws-cdk-lib": "2.275.0",
+    "@foodly-notes/contracts": "1.2.0",
+    "aws-cdk-lib": "2.279.0",
     "constructs": "10.8.1"
   },
   "devDependencies": {

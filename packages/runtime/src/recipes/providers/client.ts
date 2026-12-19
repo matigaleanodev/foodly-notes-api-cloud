@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { Ajv } from 'ajv';
 import {
   createJsonHttpClient,
@@ -7,6 +8,7 @@ import {
 } from '../../runtime/http-client.ts';
 import type { Database } from '../../runtime/database.ts';
 import { HttpError } from '../../http/middleware.ts';
+import { requestClient } from '../../runtime/request-context.ts';
 import type { Lang } from '../models.ts';
 import type { SpoonacularRecipeDetail, SpoonacularRandomRecipe } from './types.ts';
 
@@ -44,6 +46,8 @@ export function providerAccess(db: Database, env: NodeJS.ProcessEnv) {
     spoonacular: positiveSetting(env.SPOONACULAR_DAILY_REQUEST_LIMIT, 100),
     azure: positiveSetting(env.AZURE_DAILY_CHARACTER_LIMIT, 50000),
   };
+  // Tope diario por cliente (solo Spoonacular, el presupuesto escaso); evita que un cliente agote el global.
+  const clientLimit = positiveSetting(env.PROVIDER_CLIENT_DAILY_LIMIT, 30);
   return async <T>(
     provider: keyof typeof limits,
     units: number,
@@ -65,6 +69,25 @@ export function providerAccess(db: Database, env: NodeJS.ProcessEnv) {
       if (!Number.isSafeInteger(units) || units < 1 || units > limits[provider]) throw exhausted();
       let reserved: boolean;
       try {
+        if (provider === 'spoonacular') {
+          // Sin cliente en contexto se usa un cubo común acotado, nunca sin límite. Se reserva antes
+          // que el global para que el rechazo por cliente no consuma presupuesto compartido.
+          const client = createHash('sha256')
+            .update(requestClient.getStore() ?? 'unidentified')
+            .digest('hex');
+          if (
+            !(await db.reserve(
+              `budget:client:${provider}:${day}:${client}`,
+              units,
+              clientLimit,
+              new Date(tomorrow + 86400000),
+              signal,
+            ))
+          )
+            throw new HttpError(429, 'ThrottlerException: Too Many Requests', undefined, {
+              'retry-after': String(Math.max(1, Math.ceil((tomorrow - now) / 1000))),
+            });
+        }
         reserved = await db.reserve(
           `budget:${provider}:${day}`,
           units,
@@ -72,7 +95,8 @@ export function providerAccess(db: Database, env: NodeJS.ProcessEnv) {
           new Date(tomorrow + 86400000),
           signal,
         );
-      } catch {
+      } catch (error) {
+        if (error instanceof HttpError) throw error;
         throw busy('Provider budget verification unavailable.');
       }
       if (!reserved) throw exhausted();
@@ -207,7 +231,7 @@ export function providers(
         });
       });
     } catch (error) {
-      if (error instanceof HttpError && [404, 503].includes(error.statusCode)) throw error;
+      if (error instanceof HttpError && [404, 429, 503].includes(error.statusCode)) throw error;
       if (error instanceof JsonHttpError && error.status === 404)
         throw new HttpError(404, 'Recipe not found.', 'Not Found');
       throw new HttpError(502, 'Recipe provider unavailable.', 'Bad Gateway');

@@ -163,7 +163,7 @@ describe('Riesgo síncrono y límites de proveedores simulados', () => {
     await vi.advanceTimersByTimeAsync(6000);
     expect(await pending).toMatchObject({ id: 1 });
     expect(metrics()).toEqual({ active: 0, maxActive: 1, cancelled: 0 });
-    expect(reserve).toHaveBeenCalledTimes(1);
+    expect(reserve).toHaveBeenCalledTimes(2);
   });
   it.each([
     { remaining: 29000, duration: 27000 },
@@ -192,7 +192,7 @@ describe('Riesgo síncrono y límites de proveedores simulados', () => {
       await vi.advanceTimersByTimeAsync(1);
       controller.abort();
       await next;
-      expect(reserve).toHaveBeenCalledTimes(2);
+      expect(reserve).toHaveBeenCalledTimes(4);
       expect(metrics().active).toBe(0);
       expect(transport).toHaveBeenCalledTimes(2);
     },
@@ -213,6 +213,6 @@ describe('Riesgo síncrono y límites de proveedores simulados', () => {
     ).rejects.toMatchObject({ statusCode: 503 });
     release();
     await Promise.all(running);
-    expect(reserve).toHaveBeenCalledTimes(4);
+    expect(reserve).toHaveBeenCalledTimes(8);
   });
 });

@@ -25,7 +25,8 @@ describe('Límites de transporte y lotes de proveedores simulados', () => {
     const transport = vi.fn<JsonHttpClient>(async () => reply([detail(2), detail(1)]));
     const api = providers(store, settings, transport);
     expect((await api.details([1, 2], signal())).map((value) => value.id)).toEqual([1, 2]);
-    expect(store.reserve.mock.calls.map((args: unknown[]) => args[1])).toEqual([2]);
+    // Cada unidad se reserva por cliente y en el global.
+    expect(store.reserve.mock.calls.map((args: unknown[]) => args[1])).toEqual([2, 2]);
     expect(new URL(String(transport.mock.calls[0]?.[0])).pathname).toBe('/recipes/informationBulk');
     for (const invalid of [[detail(1), detail(1)], [detail(1), detail(3)], [{ id: 1 }]]) {
       transport.mockResolvedValueOnce(reply(invalid));
