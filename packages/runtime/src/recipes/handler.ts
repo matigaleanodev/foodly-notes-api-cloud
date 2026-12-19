@@ -1,5 +1,5 @@
 import type { Context } from 'aws-lambda';
-import { RequestCancellation } from '../runtime/request-context.ts';
+import { RequestCancellation, requestClient } from '../runtime/request-context.ts';
 import { Ajv } from 'ajv';
 import { runtimeEnvironment } from '../runtime/secrets.ts';
 import { configuration } from '@foodly-notes/contracts/configuration';
@@ -13,7 +13,7 @@ import {
   type RecipeRoute,
 } from '@foodly-notes/contracts/routes';
 import type { StoredRecipesQuery } from '@foodly-notes/contracts/recipes';
-import { quota } from '../http/quotas.ts';
+import { quota, tracker } from '../http/quotas.ts';
 import { providers, busy, type Providers } from './providers/client.ts';
 import { recipeService } from './service.ts';
 import { mapStoredRecipeSummary } from './mapper.ts';
@@ -121,7 +121,10 @@ export function createRecipeHandler(
           signal.throwIfAborted();
           return json(route.method === 'POST' ? 201 : 200, result, headers);
         };
-        return await Promise.race([work(), deadline]);
+        return await Promise.race([
+          requestClient.run(tracker(event.requestContext.http.sourceIp), work),
+          deadline,
+        ]);
       } catch (error) {
         if (signal.aborted) throw busy();
         throw error;

@@ -106,6 +106,7 @@ export class FoodlyNotesStack extends Stack {
                   PROVIDER_PARAMETER_NAME: config.providerParameterName,
                   SPOONACULAR_BASE_URL: 'https://api.spoonacular.com',
                   SPOONACULAR_DAILY_REQUEST_LIMIT: '100',
+                  PROVIDER_CLIENT_DAILY_LIMIT: '30',
                   AZURE_DAILY_CHARACTER_LIMIT: '50000',
                   PROVIDER_MAX_CONCURRENCY: '4',
                   REAL_PROVIDERS_ENABLED: String(config.realProviders),
