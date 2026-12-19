@@ -42,7 +42,6 @@ export function database(
         serverSelectionTimeoutMS: 2000,
         connectTimeoutMS: 2000,
         socketTimeoutMS: 3000,
-        timeoutMS: 3000,
       });
       try {
         return await connection.asPromise();
@@ -98,7 +97,11 @@ export function database(
       signal.throwIfAborted();
       const connection = await connect();
       signal.throwIfAborted();
-      await connection.db!.command({ ping: 1 }, { signal, timeoutMS: 1500 });
+      // timeoutMS no tiene efecto desde mongodb 7.9: el tope del ping se aplica con una señal.
+      await connection.db!.command(
+        { ping: 1 },
+        { signal: AbortSignal.any([signal, AbortSignal.timeout(1500)]) },
+      );
     },
 
     async recipe(sourceId: number, signal: AbortSignal) {
