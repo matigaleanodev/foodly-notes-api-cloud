@@ -19,7 +19,7 @@
     "ajv": "8.20.0",
     "axios": "1.21.0",
     "ipaddr.js": "2.5.0",
-    "mongoose": "9.11.4",
+    "mongoose": "9.13.6",
     "sanitize-html": "2.18.1"
   },
   "devDependencies": {
