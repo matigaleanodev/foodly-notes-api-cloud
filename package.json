@@ -1,6 +1,6 @@
 {
   "name": "foodly-notes-api-cloud",
-  "version": "1.1.1",
+  "version": "1.1.2",
   "private": true,
   "type": "module",
   "engines": {
@@ -24,17 +24,17 @@
     "boundaries": "node scripts/check-boundaries.mjs"
   },
   "devDependencies": {
-    "@foodly-notes/contracts": "1.1.1",
-    "@foodly-notes/infrastructure": "1.1.1",
-    "@foodly-notes/runtime": "1.1.1",
+    "@foodly-notes/contracts": "1.1.2",
+    "@foodly-notes/infrastructure": "1.1.2",
+    "@foodly-notes/runtime": "1.1.2",
     "@stylistic/eslint-plugin": "5.10.0",
     "@types/aws-lambda": "8.10.164",
     "@types/node": "24.19.2",
     "ajv": "8.20.0",
-    "aws-cdk-lib": "2.275.0",
+    "aws-cdk-lib": "2.279.0",
     "esbuild": "0.28.2",
-    "mongodb-memory-server": "11.3.0",
-    "mongoose": "9.11.4",
+    "mongodb-memory-server": "12.1.0",
+    "mongoose": "9.13.6",
     "oxlint": "1.89.0",
     "prettier": "3.9.10",
     "typescript": "7.0.2",
